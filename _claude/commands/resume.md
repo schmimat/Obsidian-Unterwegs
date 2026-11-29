@@ -4,242 +4,38 @@ model: opus
 allowed-tools: Read, Glob, Bash
 ---
 
-# /resume - Resume Work with Full Context
+# /resume - Mit vollem Kontext weiterarbeiten
 
-Quickly get up to speed by reading CLAUDE.md AND recent session logs. Supports topic-based search for relevant past sessions.
+**Ziel:** Nach dem Lauf weiß Claude, wo das Projekt steht, was zuletzt passiert ist und was als Nächstes ansteht. Dafür gehen möglichst wenige Tokens drauf.
 
-**Usage:**
-- `/resume`: Load CLAUDE.md + last 3 session summaries
-- `/resume 5`: Load CLAUDE.md + last 5 session summaries
-- `/resume auth`: Load CLAUDE.md + last 3 + search for "auth" related sessions
-- `/resume 10 migration`: Load CLAUDE.md + last 10 + search for "migration"
+**Aufruf:** `/resume [N] [Thema]`. N ist die Zahl der letzten Sessions (Standard 3, höchstens 50). Ein Thema sucht zusätzlich nach älteren Sessions zu diesem Begriff.
 
-## Instructions for Claude
+## Maßstäbe
 
-### Step 1: Parse Arguments
+- **CLAUDE.md nicht neu lesen.** Die Ladekette bis zum Startordner ist seit Sessionstart im Kontext. Nur wenn dort keine `CLAUDE.md` ist, eine suchen.
+- **Logs** liegen in `CC-Session-Logs/` im Projekt-Root (unterster Ordner mit `CLAUDE.md` oberhalb von pwd, sonst pwd). Bei einer Cross-Vault-Session liegen sie unter `PKM-Dirigent/Cross-Vault/`.
+- **Chronologisch sortieren**, und zwar nach dem Datum aus dem Dateinamen `DD-MM-YYYY-HH_MM-thema.md`. Nach Dateinamen sortiert kommen Monats- und Jahreswechsel durcheinander.
+- **Nur Zusammenfassungen lesen**, also alles vor `## Raw Session Log`, nie den Rohlog.
+- **Verweis-Stubs** (eine Zeile „Siehe …“) zählen als Eintrag. Das Original nur dann öffnen, wenn es die neueste Session ist.
+- **Unterprojekte** nur nennen: die 5 neuesten Log-Dateinamen aus `CC-Session-Logs/` in Unterordnern, als `Unterprojekt: Datum – Thema`, ungelesen.
+- **Ab N > 5 oder mit Thema** das Lesen an `log-zusammenfasser` (Sonnet) geben und nur sein Ergebnis übernehmen. Darunter selbst lesen.
+- Je Session herausziehen: Datum, Thema, Keywords, Projekte, Ergebnis, Entscheidungen, Offenes. **Widersprüche** zwischen Logs und CLAUDE.md benennen. Im Zweifel gilt der jüngere Stand, CLAUDE.md geht vor einem Log.
 
-Check if user provided arguments:
-- **Number (N):** How many recent sessions to read (default: 3, max: 50)
-- **Topic keyword:** Search for related sessions beyond the last N
+## Ausgabe
 
-Examples:
-- `/resume` -> N=3, no topic search
-- `/resume 5` -> N=5, no topic search
-- `/resume auth` -> N=3, topic="auth"
-- `/resume 10 jira` -> N=10, topic="jira"
+Ein Block im Chat mit den Abschnitten:
 
-### Step 2: Use the CLAUDE.md already in context (do NOT re-read it)
+- **RESUMING:** Projekt, Phase, Kontext, wichtige Dateien, Blocker
+- **NEUESTE SESSION:** Keywords, Projekte, Ergebnis, Key Points
+- **FRÜHERE SESSIONS:** je eine Zeile
+- **VERWANDTE SESSIONS:** nur bei Themensuche, mit Grund für den Treffer
+- **READY TO:** offene Schritte aus CLAUDE.md und den Logs, nach Projekt getrennt
 
-Claude Code already loaded the CLAUDE.md of the working directory and all parent directories at session start. **Do not `Read` them again** — that only duplicates tokens. Take the facts from the loaded context. Only if no CLAUDE.md is in context, look for one (`CLAUDE.md`, `.claude/CLAUDE.md`) and read it.
-
-Extract:
-- Project name/purpose
-- Current phase/status
-- Key paths and references
-- Recent decisions
-- Blockers
-- Next steps
-
-### Step 3: Find Session Logs
-
-**Detect project root:**
-```
-1. Get current working directory (pwd)
-2. Find project root: walk up from pwd looking for CLAUDE.md or .git
-3. If found: project_root = that directory
-4. If not found: project_root = pwd
-5. Session logs path: {project_root}/CC-Session-Logs/
-```
-
-**List and count session logs:**
-```bash
-ls -1 "{project_root}/CC-Session-Logs/"*.md 2>/dev/null | wc -l
-```
-
-**Sort chronologically, not by filename.** Filenames are `DD-MM-YYYY-HH_MM-…`, which sorts wrongly across month/year boundaries. Sort by the date parsed from the name:
-```bash
-ls -1 "{project_root}/CC-Session-Logs/" | grep -E '^[0-9]{2}-[0-9]{2}-[0-9]{4}-' \
-  | awk '{print substr($0,7,4) substr($0,4,2) substr($0,1,2) substr($0,12,5) "\t" $0}' \
-  | sort -r | cut -f2- | head -n {N}
-```
-
-**Also show sub-project activity (names only, cheap):** list the 5 newest log filenames from `CC-Session-Logs/` folders in subdirectories of project_root (e.g. `find "{project_root}" -mindepth 2 -type d -name CC-Session-Logs`), sorted the same way. Do not read them — just list `Unterprojekt: Datum – Thema`, so work done from other start folders is visible. Pointer files (one line "Siehe …") count as entries.
-
-### Step 4: Read Session Summaries (Scaling Logic)
-
-**IF N > 5 or a topic search is requested:** delegate reading to the `log-zusammenfasser` subagent (Sonnet, starts without CLAUDE.md) and only merge its condensed result — keeps the main context small.
-
-**IF session logs < 100:**
-1. List all session log files, sorted chronologically (newest first, see Step 3)
-2. Read the SUMMARY ONLY (everything BEFORE "## Raw Session Log") for the last N files
-3. If topic keyword provided, also scan all summaries for keyword matches
-
-**IF session logs >= 100:**
-1. Read last N session summaries directly
-2. For topic matching, use grep to search through session logs:
-   ```bash
-   grep -rl "{topic keyword}" "{project_root}/CC-Session-Logs/"*.md
-   ```
-3. Read summaries of top 5 topic-matched results (if not already in last N)
-
-**IMPORTANT: Only read up to "## Raw Session Log".** Do NOT read the full raw conversation to save tokens. The summary contains the "Quick Reference" keywords needed for context.
-
-### Step 5: Extract Key Information
-
-From each session summary, extract:
-- **Date and topic** (from filename and title)
-- **Confidence keywords** (from Quick Reference section)
-- **Projects referenced** (from Quick Reference section)
-- **Outcome** (from Quick Reference section)
-- **Key decisions** (if present)
-- **Pending tasks** (if present)
-
-### Step 6: Topic Search (If Keyword Provided)
-
-If user provided a topic keyword:
-
-1. **For <100 logs:** Grep through summaries for keyword matches
-2. **For >=100 logs:** Use grep to search session logs
-
-Find sessions where:
-- Topic name contains keyword
-- Confidence keywords contain keyword
-- Projects contain keyword
-- Content mentions keyword
-
-Add matched sessions to the output (mark them as "RELATED SESSIONS").
-
-### Step 7: Output Combined Report
-
-```
-══════════════════════════════════════════════
- RESUMING: {Project Name}
-══════════════════════════════════════════════
-
-PHASE: {Current phase}, {Status}
-
-CONTEXT:
-- {Key insight from CLAUDE.md}
-- {What was last worked on}
-- {Important project state}
-
-EXISTS:
-- {Key directories/files that matter}
-
-BLOCKERS:
-- {Any blockers, or "None"}
-
-══════════════════════════════════════════════
- MOST RECENT SESSION: {DD-MM-YYYY HH:MM}
- Topic: {Topic Name}
-══════════════════════════════════════════════
-
-**Keywords:** {confidence keywords}
-**Projects:** {projects referenced}
-**Outcome:** {outcome summary}
-
-**Key Points:**
-- {Decision or learning 1}
-- {Decision or learning 2}
-- {Pending task if any}
-
-══════════════════════════════════════════════
- PREVIOUS SESSIONS ({N-1} more)
-══════════════════════════════════════════════
-
-- {DD-MM-YYYY}: {Topic}, {Outcome snippet}
-- {DD-MM-YYYY}: {Topic}, {Outcome snippet}
-- {DD-MM-YYYY}: {Topic}, {Outcome snippet}
-
-{If topic search was performed:}
-══════════════════════════════════════════════
- RELATED SESSIONS (Topic: "{keyword}")
-══════════════════════════════════════════════
-
-- {DD-MM-YYYY}: {Topic}, {Why it matched}
-- {DD-MM-YYYY}: {Topic}, {Why it matched}
-
-══════════════════════════════════════════════
- READY TO:
-══════════════════════════════════════════════
-
-- {Next step from CLAUDE.md}
-- {Pending task from recent session}
-- {Additional next steps}
-
-══════════════════════════════════════════════
-```
-
-### Step 8: Handle Edge Cases
-
-**If no CLAUDE.md found:**
-```
-No CLAUDE.md found in this project.
-
-Options:
-1. Tell me about this project and I'll help create one
-2. Just start working and run /preserve later
-
-What would you like to do?
-```
-
-**If no session logs exist (0 files or folder doesn't exist):**
-- Skip the session logs sections entirely
-- Just show CLAUDE.md context
-- Note: "No session logs yet. Run /preserve and/or /compress before /compact to start building session history."
-
-**If fewer than N session logs exist:**
-- Read all available logs
-- Note: "Found {X} session logs (requested {N})"
-
----
-
-## Session Summary Reading Pattern
-
-When reading a session log, STOP at "## Raw Session Log":
-
-```python
-# Pseudocode for reading summary only
-content = read_file(session_log_path)
-summary_end = content.find("## Raw Session Log")
-if summary_end > 0:
-    summary = content[:summary_end]
-else:
-    summary = content  # No raw log section, read all
-```
-
-This ensures we get context without consuming tokens on the full conversation archive.
-
----
-
-## Filename Parsing
-
-Session log filenames follow: `DD-MM-YYYY-HH_MM-topic-name.md`
-
-Parse to extract:
-- **Date:** `DD-MM-YYYY`
-- **Time:** `HH:MM` (replace _ with :)
-- **Topic:** Everything after the time, with hyphens replaced by spaces
-
-Example: `05-03-2026-17_30-api-auth-refactor.md`
-- Date: 05-03-2026
-- Time: 17:30
-- Topic: api auth refactor
-
----
-
-## Performance Notes
-
-- **Default N=3:** Keeps token usage low while providing recent context
-- **Max N=50:** Reasonable upper limit for summary scanning
-- **Summary-only reading:** Critical for token efficiency, never read raw logs in /resume
-- **Grep search:** Lightweight and available everywhere, no external dependencies needed
-- **No CLAUDE.md re-read:** it is already in context from session start
-- **Chronological sort:** parse `DD-MM-YYYY-HH_MM` from the filename; plain filename sort breaks at month boundaries
-
----
+Gibt es keine Logs, nur den CLAUDE.md-Teil zeigen und auf `/preserve` und `/compress` hinweisen. Gibt es keine CLAUDE.md, fragen, ob eine angelegt werden soll.
 
 ## Technical Constraints
 
-- Master dieser Datei: `PKM-Dirigent/_claude/commands/resume.md`. Identische Kopien in den **5 aktiven Vaults** (`_claude/commands/`), in `PKM-Dirigent/Cross-Vault/_claude/commands/` und gerätelokal in `~/.claude/commands/` — nach Änderungen alle Kopien per `cp` nachziehen und per MD5 prüfen.
-- `/resume` sieht Logs nur des Projekts (Startordner) plus Dateinamen aus Unterprojekten. Wer an einem Projekt mit eigener CLAUDE.md arbeitet, startet dort. Konzept: `PKM-Dirigent/Doku/CLAUDE.md-Konzept – Aufbau und Pflege.md`.
+- Master dieser Datei: `PKM-Dirigent/_claude/commands/resume.md`. Identische Kopien liegen in den **5 aktiven Vaults** (`_claude/commands/`), in `PKM-Dirigent/Cross-Vault/_claude/commands/` und gerätelokal in `~/.claude/commands/`. Nach jeder Änderung alle Kopien per `cp` nachziehen und per MD5 prüfen.
+- **Keine Dollar-Platzhalter im Text** (Dollarzeichen plus Ziffer oder plus ARGUMENTS): Claude Code setzt dort beim Aufruf die Argumente ein. Bis 2026-11-29 hat das die awk-Sortierzeile bei `/resume 10` zerstört.
+- `/resume` sieht nur die Logs des Startordners und die Dateinamen aus Unterprojekten. Wer an einem Projekt mit eigener CLAUDE.md arbeitet, startet dort. Konzept: `PKM-Dirigent/Doku/CLAUDE.md-Konzept – Aufbau und Pflege.md`.
+- Fassung 2026-11-29: Ziel und Maßstab statt Schritt-für-Schritt-Pseudocode, nach `PKM-Dirigent/Doku/2026-11-29 Bewertung – Video Ein Agent mit Kontext statt zehn Agenten.md`.
