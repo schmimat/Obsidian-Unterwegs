@@ -26,10 +26,10 @@ Nennt das Ziel oder ein Elternteil eine Übersicht mit der Regel „bei /preserv
 
 ## Größe und Archiv
 
-Bytes zählen, nicht Zeilen. Maßgeblich ist das **Kettenbudget** aus `CLAUDE-Global.md`: Sockel (Root-Kopie + Vault-Root-`CLAUDE.md` + `memory/MEMORY.md`) ≤ 28 KB, Projektanteil (jede `CLAUDE.md` darunter bis zum Ziel) ≤ 17 KB; 12 KB je Datei sind Richtwert. Messen vom Zielordner aus:
+Bytes zählen, nicht Zeilen. Maßgeblich ist das **Kettenbudget** aus `CLAUDE-Global.md`: Sockel (Root-Kopie + Vault-Root-`CLAUDE.md` + die nächstgelegene `memory/MEMORY.md`; bei `PKM-Dirigent/Cross-Vault/` ersetzt dessen `CLAUDE.md` die Vault-Root-Datei) ≤ 28 KB, Projektanteil (jede `CLAUDE.md` darunter bis zum Ziel) ≤ 17 KB; 12 KB je Datei sind Richtwert. Messen vom Zielordner aus:
 
 ```bash
-d="$PWD"; b=0; pr=0; while :; do c=0; [ -f "$d/CLAUDE.md" ] && c=$(wc -c <"$d/CLAUDE.md"); if [ -f "$d/memory/MEMORY.md" ]; then b=$((b+c+$(wc -c <"$d/memory/MEMORY.md"))); elif [ "$(basename "$d")" = "Obsidian-Vaults" ]; then b=$((b+c)); else pr=$((pr+c)); fi; [ "$(basename "$d")" = "Obsidian-Vaults" ] && break; p=$(dirname "$d"); [ "$p" = "$d" ] && break; d="$p"; done; awk -v b=$b -v p=$pr 'BEGIN{printf "Chain: base %.1f of 28 KB · project %.1f of 17 KB (sum %.1f of 45 KB)\n", b/1024, p/1024, (b+p)/1024}'
+d="$PWD"; b=0; pr=0; m=0; while :; do c=0; [ -f "$d/CLAUDE.md" ] && c=$(wc -c <"$d/CLAUDE.md"); [ $m = 0 ] && [ -f "$d/memory/MEMORY.md" ] && { b=$((b+$(wc -c <"$d/memory/MEMORY.md"))); m=1; }; n=$(basename "$d"); p=$(dirname "$d"); case "$n/$(basename "$p")" in Obsidian-Vaults/*|Cross-Vault/PKM-Dirigent|*/Obsidian-Vaults) b=$((b+c));; *) pr=$((pr+c));; esac; [ "$n" = Obsidian-Vaults ] && break; [ "$n/$(basename "$p")" = Cross-Vault/PKM-Dirigent ] && p=$(dirname "$p"); [ "$p" = "$d" ] && break; d="$p"; done; awk -v b=$b -v p=$pr 'BEGIN{printf "Chain: base %.1f of 28 KB · project %.1f of 17 KB (sum %.1f of 45 KB)\n", b/1024, p/1024, (b+p)/1024}'
 ```
 
 - Archiviert wird in dem Teil, der sein Budget reißt, und dort in der größten Datei. Ein Sockel-Überlauf wird nie durch Kürzen der Projektdatei ausgeglichen; im Sockel Nachschlagewissen aus `MEMORY.md` in Unterindizes, offene Punkte im Vault-Root nur als Einzeiler-Verweis.
