@@ -38,8 +38,9 @@ typeof SuppressedError === "function" ? SuppressedError : function (error, suppr
 };
 
 class MoveCursorToPreviousUnfoldedLine {
-    constructor(root) {
+    constructor(root, getLineEnd) {
         this.root = root;
+        this.getLineEnd = getLineEnd;
         this.stopPropagation = false;
         this.updated = false;
     }
@@ -77,6 +78,12 @@ class MoveCursorToPreviousUnfoldedLine {
     moveCursorToPreviousUnfoldedItem(root, cursor) {
         const prev = root.getListUnderLine(cursor.line - 1);
         if (!prev) {
+            // The first item of a list has no previous item: leave the list.
+            if (this.getLineEnd && cursor.line > 0) {
+                this.stopPropagation = true;
+                this.updated = true;
+                root.replaceCursor(this.getLineEnd(cursor.line - 1));
+            }
             return;
         }
         this.stopPropagation = true;
@@ -230,7 +237,10 @@ class ArrowLeftAndCtrlArrowLeftBehaviourOverride {
                 !this.imeDetector.isOpened());
         };
         this.run = (editor) => {
-            return this.operationPerformer.perform((root) => new MoveCursorToPreviousUnfoldedLine(root), editor);
+            return this.operationPerformer.perform((root) => new MoveCursorToPreviousUnfoldedLine(root, (line) => ({
+                line,
+                ch: editor.getLine(line).length,
+            })), editor);
         };
     }
     load() {
@@ -2874,6 +2884,7 @@ class VerticalLinesPluginValue {
         this.parser = parser;
         this.view = view;
         this.lineElements = [];
+        this.markerMargin = null;
         this.waitForEditor = () => {
             const editor = getEditorFromState(this.view.state);
             if (!editor) {
@@ -2939,6 +2950,7 @@ class VerticalLinesPluginValue {
         if (update.docChanged ||
             update.viewportChanged ||
             update.geometryChanged ||
+            (update.selectionSet && this.markerMargin === null) ||
             update.transactions.some((tr) => tr.reconfigured)) {
             this.scheduleRecalculate();
         }
@@ -2992,7 +3004,8 @@ class VerticalLinesPluginValue {
     }
     recursive(list, parentCtx) {
         const children = list.getChildren();
-        if (children.length === 0) {
+        // Continuation lines also need a guide, even without nested bullets.
+        if (children.length === 0 && list.getLineCount() === 1) {
             return;
         }
         const indent = list.getFirstLineIndent();
@@ -3053,7 +3066,7 @@ class VerticalLinesPluginValue {
             });
         }
         for (const child of children) {
-            if (!child.isEmpty()) {
+            if (!child.isEmpty() || child.getLineCount() > 1) {
                 this.recursive(child, context);
             }
         }
@@ -3093,6 +3106,24 @@ class VerticalLinesPluginValue {
         const cmContent = this.view.contentDOM;
         const cmContentContainer = cmContent.parentElement;
         const cmSizer = cmContentContainer.parentElement;
+        if (!this.view.dom.closest(".is-live-preview")) {
+            this.markerMargin = null;
+        }
+        else {
+            const bullet = cmContent.querySelector(".cm-formatting-list .list-bullet");
+            const marker = bullet === null || bullet === void 0 ? void 0 : bullet.closest(".cm-formatting-list");
+            if (marker) {
+                const rect = bullet.getBoundingClientRect();
+                // Match native marker padding and glyph width, not an assumed ch width.
+                // Center the existing 5px click target (and its 1px stroke at x=2px).
+                this.markerMargin =
+                    rect.left +
+                        rect.width / 2 -
+                        marker.getBoundingClientRect().left -
+                        2.5;
+            }
+            // Keep the last measurement when scrolling past all rendered bullets.
+        }
         /**
          * Obsidian can add additional elements into Content Manager.
          * The most obvious case is the 'embedded-backlinks' core plugin that adds a menu inside a Content Manager.
@@ -3123,6 +3154,7 @@ class VerticalLinesPluginValue {
             e.setCssStyles({
                 top: l.top + "px",
                 left: l.left + "px",
+                marginLeft: this.markerMargin === null ? "" : this.markerMargin + "px",
                 height: l.height,
             });
             e.show();
@@ -3350,6 +3382,15 @@ class ChangesApplicator {
         if (oldTmp === newTmp) {
             return null;
         }
+        // Keep unchanged text out of the replacement, including the last line of
+        // a folded subtree. Otherwise undo maps the fold's end to the start of
+        // that replaced line and leaves the restored child visible after it.
+        let prefix = 0;
+        while (prefix < oldTmp.length && oldTmp[prefix] === newTmp[prefix]) {
+            prefix++;
+        }
+        changeFrom.ch += prefix;
+        newTmp = newTmp.slice(prefix);
         return {
             replacement: newTmp,
             changeFrom,
