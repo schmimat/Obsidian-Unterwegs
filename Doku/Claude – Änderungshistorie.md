@@ -61,6 +61,7 @@ Technisch umgesetzt über `.claude/settings.json` (Vault-Root, checked-in): `Edi
 
 Bestätigte Wochen stehen seit 2026-11-24 je Monat in `Änderungshistorie-Archiv/` (Monat = Stichtag, neueste Woche oben):
 
+- [[Änderungshistorie 2026-12]]
 - [[Änderungshistorie 2026-11]]
 - [[Änderungshistorie 2026-10]]
 - [[Änderungshistorie 2026-09]]
@@ -69,4 +70,4 @@ Bestätigte Wochen stehen seit 2026-11-24 je Monat in `Änderungshistorie-Archiv
 
 | Datum | Dokument | Änderung | Session/Kontext | Status |
 |---|---|---|---|---|
-| 2026-11-29 | Diese Datei (§5 nur noch Links), `Doku/Änderungshistorie-Archiv/Änderungshistorie 2026-09.md`, `… 2026-10.md`, `… 2026-11.md` (neuer Block „Woche bis 2026-11-23“, 2 Zeilen) | §5 einmalig aufs Monatsarchiv umgestellt (`monatsarchiv.py`, 84 Zeilen), danach Wochen-Review Stichtag 2026-11-23 per Inhalt gegen Snapshot archiviert | User: „mach #21 hier auf 203 auch gleich“ → „ja, mach das Review KBS/Unterwegs gleich“ → „Alle 3 bestätigen“ · PKM-Dirigent-Session (203) | 🟡 offen |
+| 2026-12-31 | `Doku/Claude – Änderungshistorie.md` (§5, §6), `Änderungshistorie-Archiv/Änderungshistorie 2026-12.md` | Historien-Review Stichtag 2026-12-30: 1 Zeile bestätigt und ins Monatsarchiv verschoben | User: „starte mit dem Historien-Review“, „Pelletbuch ok, FreeCAD ok, Rest ok“ · Cross-Vault-Root, 203 | 🟡 offen |
